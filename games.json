@@ -1,10 +1,26 @@
 [
   {
     "id": "no-asteroids",
-    "title": "No Asteroids",
-    "genre": "Space Mining Sim",
-    "tag": "90-Day Contract",
-    "description": "محاكاة تعدين فضائي، 10 معادن، تشبع سوق، ترقيات وأسلحة آلية.",
+    "title": "No Asteroids (Sim)",
+    "genre": "Simulation",
+    "tag": "90-Day",
+    "description": "نسخة محاكاة تعدين واقتصاد مبسطة.",
     "path": "./games/no-asteroids/index.html"
+  },
+  {
+    "id": "neon-dodge",
+    "title": "Neon Dodge",
+    "genre": "Arcade",
+    "tag": "Fast Reflex",
+    "description": "تفادَ العوائق واجمع أعلى سكور.",
+    "path": "./games/neon-dodge/index.html"
+  },
+  {
+    "id": "reflex-grid",
+    "title": "Reflex Grid",
+    "genre": "Skill",
+    "tag": "30s Run",
+    "description": "اختبر سرعتك في إصابة الأهداف.",
+    "path": "./games/reflex-grid/index.html"
   }
 ]
