@@ -1,0 +1,10 @@
+[
+  {
+    "id": "no-asteroids",
+    "title": "No Asteroids",
+    "genre": "Space Mining Sim",
+    "tag": "90-Day Contract",
+    "description": "محاكاة تعدين فضائي، 10 معادن، تشبع سوق، ترقيات وأسلحة آلية.",
+    "path": "./games/no-asteroids/index.html"
+  }
+]
