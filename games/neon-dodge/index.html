@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neon Dodge</title>
+  <style>
+    body { margin:0; background:#070b14; color:#e2e8f0; font-family:system-ui,sans-serif; display:grid; place-items:center; min-height:100vh; }
+    .wrap { width:min(720px,95vw); background:#0f172a; border:1px solid #273659; border-radius:12px; padding:12px; }
+    .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:14px; }
+    canvas { width:100%; height:440px; background:#04070e; border-radius:8px; display:block; }
+    button { background:#38bdf8; color:#04101d; border:0; padding:6px 12px; border-radius:8px; font-weight:700; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>Score: <b id="score">0</b> | Best: <b id="best">0</b></div>
+      <button id="restart">Restart</button>
+    </div>
+    <canvas id="c" width="720" height="440"></canvas>
+  </div>
+  <script>
+    const c = document.getElementById('c'), ctx = c.getContext('2d');
+    let player, blocks, score, best = +localStorage.getItem('dodge_best') || 0, alive, speed;
+    document.getElementById('best').textContent = best;
+    function reset() {
+      player = { x: c.width/2, y: c.height-36, r: 14 };
+      blocks = []; score = 0; speed = 3.2; alive = true;
+      document.getElementById('score').textContent = 0;
+    }
+    c.addEventListener('pointermove', e => {
+      const r = c.getBoundingClientRect();
+      player.x = ((e.clientX - r.left) / r.width) * c.width;
+    });
+    document.getElementById('restart').onclick = reset;
+    reset();
+    function tick() {
+      ctx.clearRect(0,0,c.width,c.height);
+      if (alive) {
+        if (Math.random() < 0.065) blocks.push({ x: Math.random()*(c.width-36), y: -24, w: 36, h: 18, vy: speed + Math.random()*2.2 });
+        score++; speed += 0.0012;
+        document.getElementById('score').textContent = score;
+        if (score > best) { best = score; localStorage.setItem('dodge_best', best); document.getElementById('best').textContent = best; }
+      }
+      ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#f43f5e';
+      for (const b of blocks) {
+        if (alive) b.y += b.vy;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        if (alive && player.x+player.r > b.x && player.x-player.r < b.x+b.w && player.y+player.r > b.y && player.y-player.r < b.y+b.h) alive = false;
+      }
+      blocks = blocks.filter(b => b.y < c.height+40);
+      if (!alive) {
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 28px system-ui'; ctx.textAlign = 'center';
+        ctx.fillText('Game Over — Click Restart', c.width/2, c.height/2);
+      }
+      requestAnimationFrame(tick);
+    }
+    tick();
+  </script>
+</body>
+</html>
