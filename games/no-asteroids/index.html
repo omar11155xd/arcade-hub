@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>No Asteroids — Web Sim</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel-2: #162038;
+      --border: #273659;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column; min-height: 100vh; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 800; letter-spacing: 0.5px; color: var(--accent); }
+    .hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+    .pill { background: var(--panel-2); border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; }
+    main { display: grid; grid-template-columns: 1fr 360px; gap: 12px; padding: 12px; flex: 1; }
+    @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+    .stage-wrap { position: relative; background: #04070e; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; min-height: 520px; }
+    canvas { display: block; width: 100%; height: 540px; cursor: crosshair; }
+    .overlay-bar {
+      position: absolute; left: 12px; right: 12px; bottom: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      background: rgba(15, 23, 42, 0.88); border: 1px solid var(--border); padding: 8px 12px; border-radius: 10px;
+      font-size: 12px;
+    }
+    .sidebar { display: flex; flex-direction: column; gap: 10px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .card h3 { margin: 0 0 8px; font-size: 14px; color: var(--accent); display: flex; justify-content: space-between; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active { background: var(--accent); color: #04101d; font-weight: 700; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 12px; }
+    .row:last-child { border-bottom: none; }
+    .log { max-height: 140px; overflow-y: auto; font-size: 12px; color: var(--muted); }
+    .log div { padding: 2px 0; }
+    .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand">NO ASTEROIDS <span style="color:var(--muted);font-weight:400;font-size:12px;">(Browser Edition)</span></div>
+  <div class="hud" id="hud"></div>
+</header>
+<main>
+  <div class="stage-wrap">
+    <canvas id="game" width="900" height="540"></canvas>
+    <div class="overlay-bar">
+      <div>Click / Hold on asteroid to mine • Scroll or 1-6 to switch tools • <b>End Shift</b> to bank &amp; recover market</div>
+      <div style="display:flex;gap:6px;">
+        <button id="btnEndShift">End Shift</button>
+        <button id="btnAmpoule">Ampoule (0)</button>
+        <button id="btnReset">Reset Save</button>
+      </div>
+    </div>
+  </div>
+  <aside class="sidebar">
+    <div class="card">
+      <div class="tabs" id="tabs"></div>
+      <div id="tabContent"></div>
+    </div>
+    <div class="card">
+      <h3><span>Ship Log</span><span id="modeLabel" style="color:var(--muted);font-weight:400;"></span></h3>
+      <div class="log" id="log"></div>
+    </div>
+  </aside>
+</main>
+<script>
+const ORES = [
+  { id: 'ice', name: 'Space Ice', base: 8, thresh: 5500, color: '#7dd3fc' },
+  { id: 'iron', name: 'Meteoric Iron', base: 14, thresh: 4200, color: '#94a3b8' },
+  { id: 'nickel', name: 'Nickel', base: 20, thresh: 3800, color: '#cbd5e1' },
+  { id: 'titanium', name: 'Titanium', base: 34, thresh: 3200, color: '#e2e8f0' },
+  { id: 'gold', name: 'Star Gold', base: 58, thresh: 2600, color: '#facc15' },
+  { id: 'crystal', name: 'Space Crystal', base: 95, thresh: 2200, color: '#c084fc' },
+  { id: 'neutron', name: 'Neutronium', base: 150, thresh: 1900, color: '#38bdf8' },
+  { id: 'plasmite', name: 'Plasmite', base: 240, thresh: 1700, color: '#fb7185' },
+  { id: 'dark', name: 'Dark Matter', base: 380, thresh: 1600, color: '#818cf8' },
+  { id: 'anti', name: 'Antimatter', base: 650, thresh: 1760, color: '#34d399' }
+];
+const TOOLS = [
+  { id: 'pickaxe', name: 'Pickaxe', dmg: 14, rate: 1.4, sweep: 1.0, cost: 0 },
+  { id: 'sledge', name: 'Sledgehammer', dmg: 32, rate: 0.85, sweep: 1.45, cost: 600 },
+  { id: 'drill', name: 'Drill', dmg: 24, rate: 3.2, sweep: 1.2, cost: 2200 },
+  { id: 'laser', name: 'Laser', dmg: 42, rate: 5.0, sweep: 0.9, cost: 7500 },
+  { id: 'plasma', name: 'Plasma Slicer', dmg: 95, rate: 3.8, sweep: 1.6, cost: 24000 },
+  { id: 'lance', name: 'Energy Lance', dmg: 220, rate: 2.6, sweep: 2.1, cost: 75000 }
+];
+const RELICS = [
+  'Empty Safe: "Asteroid Defense Budget"',
+  'Nuclear Battery (Still Warm)',
+  'Coffee Mug: World’s Okayest Miner',
+  'Signed Beach Deed (Impact Zone)',
+  'Golden Pickaxe Receipt'
+];
+const DEFAULT_STATE = () => ({
+  mode: 'contract',
+  day: 1,
+  maxDays: 90,
+  oxygen: 60,
+  maxOxygen: 60,
+  credits: 250,
+  asteroidVol: 5000000,
+  cargoVol: 0,
+  cargoCap: 40,
+  cargo: Object.fromEntries(ORES.map(o => [o.id, 0])),
+  soldToday: Object.fromEntries(ORES.map(o => [o.id, 0])),
+  ownedTools: ['pickaxe'],
+  activeTool: 'pickaxe',
+  upgrades: { power: 1, tempo: 1, sweep: 1, luck: 1, refining: 1, buyers: 1, tank: 1, cargo: 1 },
+  auto: { turret: 0, missiles: 0, blackhole: 0, tractor: 0, drones: 0 },
+  ampoules: 1,
+  rooms: [false, false, false, false, false],
+  relics: [],
+  hitFlash: 0,
+  cooldown: 0,
+  autoTimer: 0,
+  particles: []
+});
+let state = loadState();
+let activeTab = 'market';
+let pointerDown = false;
+let pointerPos = { x: 450, y: 270 };
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function loadState() {
+  try {
+    const raw = localStorage.getItem('no_asteroids_save_v1');
+    if (!raw) return DEFAULT_STATE();
+    return { ...DEFAULT_STATE(), ...JSON.parse(raw) };
+  } catch { return DEFAULT_STATE(); }
+}
+function saveState() { localStorage.setItem('no_asteroids_save_v1', JSON.stringify(state)); }
+function logMsg(text, cls = '') {
+  const el = document.getElementById('log');
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = `[D${state.day}] ${text}`;
+  el.prepend(d);
+  while (el.children.length > 40) el.removeChild(el.lastChild);
+}
+function modeMult() {
+  if (state.mode === 'hard') return { income: 0.72, cost: 1.25, label: 'The Hard Way' };
+  if (state.mode === 'norush') return { income: 1.0, cost: 1.0, label: 'No Rush' };
+  return { income: 1.0, cost: 1.0, label: 'By the Contract' };
+}
+function orePrice(ore) {
+  const sold = state.soldToday[ore.id] || 0;
+  const cap = ore.thresh * (1 + (state.upgrades.buyers - 1) * 0.25);
+  const sat = sold > cap ? Math.max(0.5, 1 - ((sold - cap) / cap) * 0.5) : 1;
+  const ref = 1 + (state.upgrades.refining - 1) * 0.18;
+  return ore.base * sat * ref * modeMult().income;
+}
+function mineHit(amountM3, source = 'player') {
+  if (state.asteroidVol <= 0) return;
+  const actual = Math.min(state.asteroidVol, amountM3);
+  state.asteroidVol -= actual;
+  const depthFactor = 1 - state.asteroidVol / 5000000;
+  const idx = Math.min(
+    ORES.length - 1,
+    Math.floor(Math.random() * (3 + depthFactor * 7 + state.upgrades.luck * 0.25))
+  );
+  const ore = ORES[idx];
+  const yieldUnits = Math.max(1, actual * (1 + (state.upgrades.luck - 1) * 0.12));
+  if (state.cargoVol + actual <= state.cargoCap || state.auto.tractor > 0) {
+    const spaceLeft = Math.max(0, state.cargoCap - state.cargoVol);
+    const take = state.auto.tractor > 0 ? actual : Math.min(actual, spaceLeft);
+    if (take > 0) {
+      state.cargo[ore.id] = (state.cargo[ore.id] || 0) + yieldUnits * (take / Math.max(0.01, actual));
+      state.cargoVol = Math.min(state.cargoCap, state.cargoVol + take);
+    }
+  }
+  if (Math.random() < 0.004 * state.upgrades.luck) {
+    const unseen = RELICS.filter(r => !state.relics.includes(r));
+    if (unseen.length) {
+      const found = unseen[0];
+      state.relics.push(found);
+      logMsg(`Relic found: ${found}`, 'good');
+    }
+  }
+  if (source === 'player') state.hitFlash = 1;
+  for (let i = 0; i < (source === 'player' ? 5 : 2); i++) {
+    state.particles.push({
+      x: pointerPos.x + (Math.random() - 0.5) * 90,
+      y: pointerPos.y + (Math.random() - 0.5) * 90,
+      vx: (Math.random() - 0.5) * 4,
+      vy: (Math.random() - 0.5) * 4,
+      life: 24,
+      color: ore.color
+    });
+  }
+}
+function endShift() {
+  let payout = 0;
+  for (const ore of ORES) {
+    const amt = state.cargo[ore.id] || 0;
+    if (amt > 0) {
+      const price = orePrice(ore);
+      payout += amt * price;
+      state.soldToday[ore.id] = (state.soldToday[ore.id] || 0) + amt;
+      state.cargo[ore.id] = 0;
+    }
+  }
+  if (state.day >= 35 && state.cargoVol > 0) {
+    payout += state.cargoVol * 2;
+  }
+  payout = Math.round(payout);
+  state.credits += payout;
+  state.cargoVol = 0;
+  for (const ore of ORES) {
+    state.soldToday[ore.id] = Math.round((state.soldToday[ore.id] || 0) * 0.35);
+  }
+  const bonus = 150 + state.day * 15;
+  state.credits += bonus;
+  if (state.mode !== 'norush') state.day += 1;
+  state.oxygen = state.maxOxygen;
+  logMsg(`Shift complete: sold for $${payout.toLocaleString()} + Order bonus $${bonus}. Market recovered.`, 'good');
+  if (state.asteroidVol <= 0) {
+    logMsg('EARTH SAVED! Asteroid completely neutralized. Post-contract clients unlocked!', 'good');
+    state.asteroidVol = 1500000;
+    state.credits += 25000;
+  } else if (state.mode === 'contract' && state.day > state.maxDays) {
+    logMsg('Day 90 reached! Impact occurred — continuing in Endless cleanup mode.', 'bad');
+  }
+  saveState();
+  renderUI();
+}
+function useAmpoule() {
+  if (state.ampoules <= 0) return;
+  state.ampoules -= 1;
+  state.oxygen = state.maxOxygen;
+  logMsg('Emergency Ampoule injected! Oxygen restored.', 'warn');
+  saveState();
+  renderUI();
+}
+function buyUpgrade(key, baseCost, mult = 1.65) {
+  const lvl = state.upgrades[key];
+  const cost = Math.round(baseCost * Math.pow(mult, lvl - 1) * modeMult().cost);
+  if (state.credits < cost) return;
+  state.credits -= cost;
+  state.upgrades[key] += 1;
+  if (key === 'tank') { state.maxOxygen = 60 + (state.upgrades.tank - 1) * 20; state.oxygen = state.maxOxygen; }
+  if (key === 'cargo') { state.cargoCap = Math.round(40 * Math.pow(1.5, state.upgrades.cargo - 1)); }
+  logMsg(`Upgraded ${key} to Lv.${state.upgrades[key]} (-$${cost.toLocaleString()})`);
+  saveState();
+  renderUI();
+}
+function buyAuto(key, baseCost) {
+  const lvl = state.auto[key];
+  const cost = Math.round(baseCost * Math.pow(1.8, lvl) * modeMult().cost);
+  if (state.credits < cost) return;
+  state.credits -= cost;
+  state.auto[key] += 1;
+  logMsg(`Ship system ${key} upgraded to Lv.${state.auto[key]}`);
+  saveState();
+  renderUI();
+}
+function cleanRoom(i) {
+  if (state.rooms[i]) return;
+  state.rooms[i] = true;
+  state.credits += 105;
+  logMsg(`Repaired & cleaned Ship Room #${i + 1} (+$105)`, 'good');
+  saveState();
+  renderUI();
+}
+function renderUI() {
+  const m = modeMult();
+  document.getElementById('modeLabel').textContent = m.label;
+  document.getElementById('btnAmpoule').textContent = `Ampoule (${state.ampoules})`;
+  document.getElementById('btnAmpoule').disabled = state.ampoules <= 0;
+  document.getElementById('hud').innerHTML = `
+    <span class="pill">Day: <b>${state.day}</b>${state.mode==='contract'?'/90':''}</span>
+    <span class="pill">O₂: <b class="${state.oxygen<15?'bad':'good'}">${state.oxygen.toFixed(0)}s</b></span>
+    <span class="pill">Credits: <b class="good">$${Math.round(state.credits).toLocaleString()}</b></span>
+    <span class="pill">Asteroid: <b>${(state.asteroidVol/1e6).toFixed(2)}M m³</b></span>
+    <span class="pill">Cargo: <b>${state.cargoVol.toFixed(0)}/${state.cargoCap} m³</b></span>
+  `;
+  const tabs = [
+    ['market', 'Market'],
+    ['tools', 'Tools & Workshop'],
+    ['ship', 'Suit & Ship Auto'],
+    ['rooms', 'Rooms & Relics']
+  ];
+  document.getElementById('tabs').innerHTML = tabs.map(([id, label]) =>
+    `<button class="${activeTab===id?'active':''}" onclick="setTab('${id}')">${label}</button>`
+  ).join('');
+  const el = document.getElementById('tabContent');
+  if (activeTab === 'market') {
+    el.innerHTML = `
+      <div class="row">
+        <span>Refining Lv.${state.upgrades.refining}</span>
+        <button onclick="buyUpgrade('refining', 300)">Upgrade ($${Math.round(300*Math.pow(1.65,state.upgrades.refining-1)*m.cost).toLocaleString()})</button>
+      </div>
+      <div class="row">
+        <span>Buyers Lv.${state.upgrades.buyers}</span>
+        <button onclick="buyUpgrade('buyers', 400)">Upgrade ($${Math.round(400*Math.pow(1.65,state.upgrades.buyers-1)*m.cost).toLocaleString()})</button>
+      </div>
+      ${ORES.map(o => `
+        <div class="row">
+          <span style="color:${o.color}">● ${o.name} <small style="color:var(--muted)">(${(state.cargo[o.id]||0).toFixed(1)})</small></span>
+          <span>$${orePrice(o).toFixed(1)}/u</span>
+        </div>
+      `).join('')}
+    `;
+  } else if (activeTab === 'tools') {
+    el.innerHTML = `
+      ${TOOLS.map((t, i) => {
+        const owned = state.ownedTools.includes(t.id);
+        const active = state.activeTool === t.id;
+        const cost = Math.round(t.cost * m.cost);
+        return `<div class="row">
+          <span>${i+1}. <b>${t.name}</b> <small style="color:var(--muted)">dmg ${t.dmg}</small></span>
+          ${owned
+            ? `<button class="${active?'active':''}" onclick="selectTool('${t.id}')">${active?'Equipped':'Equip'}</button>`
+            : `<button onclick="buyTool('${t.id}',${cost})" ${state.credits<cost?'disabled':''}>Buy $${cost.toLocaleString()}</button>`}
+        </div>`;
+      }).join('')}
+      <hr style="border:0;border-top:1px solid var(--border);margin:8px 0;">
+      ${['power','tempo','sweep','luck'].map(k => {
+        const cost = Math.round(220 * Math.pow(1.6, state.upgrades[k]-1) * m.cost);
+        return `<div class="row"><span>${k.toUpperCase()} Lv.${state.upgrades[k]}</span><button onclick="buyUpgrade('${k}',220,1.6)" ${state.credits<cost?'disabled':''}>+$${cost.toLocaleString()}</button></div>`;
+      }).join('')}
+    `;
+  } else if (activeTab === 'ship') {
+    el.innerHTML = `
+      ${[['tank','Air Tank',250],['cargo','Cargo Hold',300]].map(([k,n,c]) => {
+        const cost = Math.round(c * Math.pow(1.7, state.upgrades[k]-1) * m.cost);
+        return `<div class="row"><span>${n} Lv.${state.upgrades[k]}</span><button onclick="buyUpgrade('${k}',${c},1.7)" ${state.credits<cost?'disabled':''}>$${cost.toLocaleString()}</button></div>`;
+      }).join('')}
+      ${[['turret','Auto Turrets',1200],['missiles','Missile Swarms',3500],['blackhole','Black Hole',12000],['tractor','Tractor Beam',1800],['drones','Prospector Drones',5000]].map(([k,n,c]) => {
+        const cost = Math.round(c * Math.pow(1.8, state.auto[k]) * m.cost);
+        return `<div class="row"><span>${n} Lv.${state.auto[k]}</span><button onclick="buyAuto('${k}',${c})" ${state.credits<cost?'disabled':''}>$${cost.toLocaleString()}</button></div>`;
+      }).join('')}
+    `;
+  } else {
+    el.innerHTML = `
+      <div style="margin-bottom:8px;font-size:12px;">
+        Mode:
+        <button class="${state.mode==='contract'?'active':''}" onclick="setMode('contract')">Contract</button>
+        <button class="${state.mode==='hard'?'active':''}" onclick="setMode('hard')">Hard Way</button>
+        <button class="${state.mode==='norush'?'active':''}" onclick="setMode('norush')">No Rush</button>
+      </div>
+      ${state.rooms.map((done, i) => `<div class="row"><span>Room #${i+1}</span><button ${done?'disabled':''} onclick="cleanRoom(${i})">${done?'Clean':'Repair (+$105)'}</button></div>`).join('')}
+      <div style="margin-top:8px;font-size:12px;color:var(--muted);">Relics (${state.relics.length}/${RELICS.length}): ${state.relics.join(' • ') || 'None yet'}</div>
+    `;
+  }
+}
+window.setTab = (t) => { activeTab = t; renderUI(); };
+window.selectTool = (id) => { state.activeTool = id; saveState(); renderUI(); };
+window.buyTool = (id, cost) => {
+  if (state.credits < cost) return;
+  state.credits -= cost;
+  state.ownedTools.push(id);
+  state.activeTool = id;
+  logMsg(`Unlocked ${id}!`, 'good');
+  saveState(); renderUI();
+};
+window.setMode = (m) => { state.mode = m; saveState(); renderUI(); };
+document.getElementById('btnEndShift').onclick = endShift;
+document.getElementById('btnAmpoule').onclick = useAmpoule;
+document.getElementById('btnReset').onclick = () => {
+  localStorage.removeItem('no_asteroids_save_v1');
+  state = DEFAULT_STATE();
+  renderUI();
+};
+canvas.addEventListener('pointerdown', (e) => { pointerDown = true; updatePos(e); });
+window.addEventListener('pointerup', () => { pointerDown = false; });
+canvas.addEventListener('pointermove', updatePos);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const idx = TOOLS.findIndex(t => t.id === state.activeTool);
+  const next = (idx + (e.deltaY > 0 ? 1 : -1) + TOOLS.length) % TOOLS.length;
+  if (state.ownedTools.includes(TOOLS[next].id)) { state.activeTool = TOOLS[next].id; renderUI(); }
+}, { passive: false });
+function updatePos(e) {
+  const r = canvas.getBoundingClientRect();
+  pointerPos.x = ((e.clientX - r.left) / r.width) * canvas.width;
+  pointerPos.y = ((e.clientY - r.top) / r.height) * canvas.height;
+}
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  if (state.mode !== 'norush') {
+    state.oxygen = Math.max(0, state.oxygen - dt * 0.45);
+    if (state.oxygen <= 0) {
+      if (state.ampoules > 0) useAmpoule();
+      else { logMsg('Oxygen blackout! Auto-returning to lander...', 'bad'); endShift(); }
+    }
+  }
+  state.cooldown = Math.max(0, state.cooldown - dt);
+  const tool = TOOLS.find(t => t.id === state.activeTool) || TOOLS[0];
+  if (pointerDown && state.cooldown <= 0) {
+    const rate = tool.rate * (1 + (state.upgrades.tempo - 1) * 0.14);
+    const dmg = tool.dmg * (1 + (state.upgrades.power - 1) * 0.22) * tool.sweep * (1 + (state.upgrades.sweep - 1) * 0.12);
+    mineHit(dmg * 12, 'player');
+    state.cooldown = 1 / rate;
+  }
+  state.autoTimer += dt;
+  if (state.autoTimer >= 1) {
+    state.autoTimer = 0;
+    const autoPower =
+      state.auto.turret * 180 +
+      state.auto.missiles * 650 +
+      state.auto.blackhole * 2800 +
+      state.auto.drones * 420;
+    if (autoPower > 0) mineHit(autoPower, 'auto');
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const ratio = Math.max(0.15, state.asteroidVol / 5000000);
+  const r = 165 * Math.sqrt(ratio);
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  ctx.save();
+  ctx.beginPath();
+  for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
+    const rad = r * (0.9 + 0.12 * Math.sin(a * 3 + state.day));
+    const x = cx + Math.cos(a) * rad;
+    const y = cy + Math.sin(a) * rad;
+    if (a === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = state.hitFlash > 0 ? '#475569' : '#1e293b';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#64748b';
+  ctx.stroke();
+  ctx.restore();
+  state.hitFlash = Math.max(0, state.hitFlash - dt * 6);
+  state.particles = state.particles.filter(p => {
+    p.x += p.vx; p.y += p.vy; p.life -= 1;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, 4, 4);
+    return p.life > 0;
+  });
+  ctx.strokeStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(pointerPos.x, pointerPos.y, 18 * tool.sweep, 0, Math.PI * 2);
+  ctx.stroke();
+  document.getElementById('hud').children[1].innerHTML =
+    `O₂: <b class="${state.oxygen<15?'bad':'good'}">${state.oxygen.toFixed(0)}s</b>`;
+  requestAnimationFrame(loop);
+}
+renderUI();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
